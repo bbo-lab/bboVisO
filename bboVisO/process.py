@@ -22,7 +22,7 @@ def run(landmark_labels, landmark_coordinates, calibs, time_bases, opts):
     landmark_label_names = sorted(label_lib.get_labels(landmark_labels, allow_empty=False))
     tracking_landmark_names = landmark_names  # list(set(landmark_names).intersection(set(landmark_label_names)))
 
-    # Extract landmark coordiantes as array
+    # Extract landmark coordinates as array
     landmark_array, landmarks_far, landmarks_identity, landmarks_optimize, landmarks_weights = (
         landmarks_to_array(landmark_coordinates, tracking_landmark_names))
     # Subtract origin

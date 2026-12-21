@@ -5,7 +5,7 @@ import queue
 import threading
 import time
 
-import jax
+import logging
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 from scipy.optimize import least_squares, OptimizeResult
@@ -22,9 +22,8 @@ from bboVisO.ravel import unravel_vars
 from calibcamlib.camerasystem import strip_calibs
 
 debug = False
-# single precision is insufficient for numerica gradients  # TODO: Make optional
-jax.config.update("jax_enable_x64", True)
 
+logger = logging.getLogger(__name__)
 
 def infer_position_attitude(times, calibs, opts,
                             landmark_imcoords=None, landmark_vecs=None,
@@ -33,14 +32,23 @@ def infer_position_attitude(times, calibs, opts,
                             imcoords_interp_mask=None):
     # Remove unnecessary stuff from calibs
     calibs = strip_calibs(calibs)
+    precision = opts.get("precision", None)
+
+    dtype = np.float32 if precision is not None and precision == "float32" else np.float64
+    if dtype != np.float32:
+        import jax
+        jax.config.update("jax_enable_x64", True)
 
     # Fill landmark_imcoords from landmark_vecs or vice-versa
     landmark_imcoords, landmark_vecs = fill_landmark_imcoords_vecs(landmark_imcoords, landmark_vecs, calibs)
 
+    landmark_imcoords = landmark_imcoords.astype(dtype, copy=False)
+    landmark_vecs = landmark_vecs.astype(dtype, copy=False)
+
     if positions_init is None:
-        positions_init = np.full((landmark_imcoords.shape[1], 3), np.nan)
+        positions_init = np.full((landmark_imcoords.shape[1], 3), np.nan, dtype=dtype)
     if oris_flu_init is None:
-        oris_flu_init = np.full((landmark_imcoords.shape[1], 3), np.nan)
+        oris_flu_init = np.full((landmark_imcoords.shape[1], 3), np.nan, dtype=dtype)
 
     if landmarks_far is None:
         landmarks_far = np.ones(landmarks_init.shape[0], dtype=bool)
@@ -48,7 +56,7 @@ def infer_position_attitude(times, calibs, opts,
         landmarks_optimize = np.zeros(landmarks_init.shape[0], dtype=bool)
 
     if landmarks_weights is None:
-        landmarks_weights = np.ones(shape=(1, 1, *landmarks_init.shape[0]))
+        landmarks_weights = np.ones(shape=(1, 1, *landmarks_init.shape[0]), dtype=dtype)
     else:
         landmarks_weights = np.sqrt(landmarks_weights)
         if landmarks_weights.ndim == 1:
@@ -106,7 +114,7 @@ def infer_position_attitude(times, calibs, opts,
                                      for b_idx in range(n_slices))
 
             positions_prev = positions_init.copy()  # overall positions
-            cost = np.full((n_slices, 2), np.nan)
+            cost = np.full((n_slices, 2), np.nan, dtype=dtype)
             print("2 ", np.count_nonzero(np.isnan(positions_init)), np.count_nonzero(np.isnan(oris_flu_init)),
                   np.count_nonzero(np.isnan(landmarks_init)),
                   np.count_nonzero(np.isinf(positions_init)), np.count_nonzero(np.isinf(oris_flu_init)), np.count_nonzero(np.isinf(landmarks_init)))
@@ -151,7 +159,8 @@ def infer_position_attitude(times, calibs, opts,
                             update_slices_inplace(frame_slice, slice_result, slice_cost, landmarks_init,
                                                   positions_init, oris_flu_init, calibs, cost, opt)
                 else:
-                    max_workers = os.cpu_count() // 2
+                    max_workers = max(os.cpu_count() // 2, 1)
+                    logger.log(logging.INFO, f"Running in parrallel with {max_workers} threads nogil")
                     work_queue = queue.Queue(maxsize=max_workers)
                     lock = threading.Lock()
                     def worker():
@@ -167,6 +176,9 @@ def infer_position_attitude(times, calibs, opts,
                                     update_slices_inplace(frame_slice, slice_result, slice_cost, landmarks_init,
                                         positions_init, oris_flu_init, calibs, cost,opt,
                                     )
+                            except Exception as e:
+                                logger.log(logging.ERROR, "Got exception in worker thread: %s", e)
+                                raise e
                             finally:
                                 work_queue.task_done()
 

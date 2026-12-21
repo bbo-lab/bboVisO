@@ -105,6 +105,10 @@ def make_optim_input(calibs, opts,
 
     if opts["sparse_jacobian"]:
         optim_args['jac_sparsity'] = jac_sparsity
+    if opts.get("jax_backend", None) is not None:
+        obfun_args["jax_backend"] = opts["jax_backend"]
+    if opts.get("precision", None) is not None:
+        obfun_args["precision"] = opts["precision"]
 
     return vars_free, obfun_args, optim_args
 

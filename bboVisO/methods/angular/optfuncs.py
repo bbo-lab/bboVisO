@@ -77,6 +77,5 @@ def get_jacobians(opts):
     if jacobians_angular is None:
         if "jax_backend" not in opts:
             opts["jax_backend"] = "cpu"
-            print("Set JAX backend to CPU")
         jacobians_angular = [jit(jacobian(objfun, i_var), backend=opts["jax_backend"]) for i_var in range(5)]
     return jacobians_angular

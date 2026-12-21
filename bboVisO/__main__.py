@@ -20,7 +20,6 @@ import logging
 
 # single precision significantly increases the objective function at ground truth (1e-12 -> 1e-3)!
 import jax
-jax.config.update("jax_enable_x64", True)
 
 
 def main():
@@ -57,14 +56,28 @@ def main():
                         help="Landmark direction perturbation in simulation")
     parser.add_argument('--landmark_radius', type=float, required=False, nargs=1, default=[30],
                         help="Landmark distance in simulation")
+    parser.add_argument('--parallize', type=str, required=False, default=None,choices=("False", "True", "false", "true", "auto"), help="Parallize optimization (False, True, auto)")
     parser.add_argument("--jax_backend", type=str, required=False, default="cpu", help="JAX backend to use (cpu, gpu, tpu)")
+    parser.add_argument("--precision", type=str, required=False, default="float64", help="JAX precision to use (float32, float64)")
     parser.add_argument('--loglevel', type=str, default="INFO", help="Logging level (DEBUG, INFO, WARN, ERROR)")
     parser.add_argument('--profile-output', type=str, required=False, default=None,)
 
     args = parser.parse_args()
+
+    if args.precision == "float64":
+        jax.config.update("jax_enable_x64", True)
+
     if not args.nodebug:
         viso.debug = True
     opts = bboVisO.opts.get_opts()
+
+    for iteropts in opts['iterations']:
+        if args.jax_backend is not None:
+            iteropts['jax_backend'] = args.jax_backend
+        if args.precision is not None:
+            iteropts['precision'] = args.precision
+        if args.parallize is not None and args.parallize != "auto":
+            iteropts['parallelize'] = True if args.parallize.lower() == "true" else False
 
     logging.basicConfig(level=getattr(logging, args.loglevel.upper(), None), format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
@@ -81,6 +94,9 @@ def main():
 
     if args.jax_backend is not None:
         opts["jax_backend"] = args.jax_backend
+
+    if args.precision is not None:
+        opts["precision"] = args.precision
 
     opts["ignore_cams"] = args.ignore_cams
 
