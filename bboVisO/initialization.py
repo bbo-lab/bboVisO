@@ -1,3 +1,5 @@
+import logging
+
 import numpy as np
 
 from calibcamlib import Camerasystem
@@ -11,7 +13,7 @@ from bboVisO.method_switches import make_jacobian_sparsity_mask
 from bbo.geometry import RigidTransform
 
 import warnings
-
+logger = logging.getLogger(__name__)
 
 def make_optim_input(calibs, opts,
                      landmarks=None,  # Initialization for landmarks
@@ -27,9 +29,30 @@ def make_optim_input(calibs, opts,
                      landmark_vecs=None):  # Corresponding vectors to "landmark_imcoords", in single cam coords
 
     if landmarks_weights is None:
-        landmarks_weights = np.ones((len(landmarks),))
+        landmarks_weights = np.ones((len(landmarks),),dtype=np.float32)
     if weight_mask is None:
         weight_mask = np.ones_like(landmark_imcoords, dtype=bool)
+
+    remove_nan_labels = "landmarks" not in optimize
+    if remove_nan_labels:
+        num_landmarks = landmark_imcoords.shape[2]
+        #keep only landmarks that have at least one non-nan entry and non-zero weight
+        mask_labeled_landmarks = np.any(~np.isnan(landmark_imcoords), axis=(0, 1, 3))
+        landmark_weight_valid = landmarks_weights != 0
+        if landmark_weight_valid.ndim == 3:
+            landmark_weight_valid = np.any(landmark_weight_valid, axis=(0, 1))
+        mask_labeled_landmarks = mask_labeled_landmarks & landmark_weight_valid
+
+        mask_labeled_landmarks = np.nonzero(mask_labeled_landmarks)[0]
+        landmarks = landmarks[mask_labeled_landmarks] if landmarks is not None else None
+        landmark_imcoords = landmark_imcoords[:,:,mask_labeled_landmarks]
+        landmark_vecs = landmark_vecs[:,:,mask_labeled_landmarks]
+        landmarks_weights = landmarks_weights[:,:,mask_labeled_landmarks]
+        weight_mask = weight_mask[:,:,mask_labeled_landmarks]
+        landmarks_optimize = landmarks_optimize[mask_labeled_landmarks] if landmarks_optimize is not None else None
+        landmarks_far = landmarks_far[mask_labeled_landmarks] if landmarks_far is not None else None
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.log(logging.DEBUG, f"Reduced from {num_landmarks} to {landmark_imcoords.shape[2]} landmarks by removing nan landmarks")
 
     # Create one landmark_imcoords from landmark_vecs or vice versa if necessary
     landmark_imcoords, landmark_vecs = fill_landmark_imcoords_vecs(landmark_imcoords, landmark_vecs, calibs)
