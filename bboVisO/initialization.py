@@ -72,6 +72,16 @@ def make_optim_input(calibs, opts,
         rotation_type="rotvec"
     )
 
+    cameras_positions = trafo_world2cam.inv().get_translation()
+
+    import jax.numpy as jnp
+    landmark_imcoords = jnp.array(landmark_imcoords)
+    landmark_vecs = jnp.array(landmark_vecs)
+    landmarks_weights = jnp.array(landmarks_weights)
+    weight_mask = jnp.array(weight_mask)
+    weight = jnp.array(weight)
+    cameras_positions = jnp.array(cameras_positions)
+
     obfun_args = {
         'ravel_args': ravel_args,
         'landmark_imcoords': landmark_imcoords,
@@ -81,7 +91,7 @@ def make_optim_input(calibs, opts,
         'weight': weight,
         'single_position': opts["single_position"],
         'calibs': calibs,
-        'camera_positions': trafo_world2cam.inv().get_translation(),
+        'cameras_positions': cameras_positions,
         'lm_close_pen_weight': opts["lm_close_pen_weight"],
     }
 
